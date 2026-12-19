@@ -87,6 +87,7 @@ describe('MA-1 KATs', () => {
     row('000008000000aaaaaaaaaaaaaaaaaaaa', false);
     row('000000000000aaaaaaaaaaaaaaaaaaaa', true);
     row('ffffffff0000aaaaaaaaaaaaaaaaaaaa', false);
+    row('ffffffffffffffffffffffffffffffff', false);
   });
   it('does not wrap past 2^32-1', () => {
     expect(nextUsableIdx(ABANDON, 0, 2 ** 32, 3)).toBe(null);
