@@ -9,7 +9,7 @@ export const hashNoun = (nounJam: Uint8Array): Digest => {
   return hashNounWhole(tree) as Digest;
 };
 
-/** Structural hash-noun (`wasm hashStructuredNoun` / node hax check). */
+/** Structural hash-noun (`wasm basedNounHash` / node hax check). */
 export const hashStructuredNoun = (nounJam: Uint8Array): Digest => {
   const tree = cueTree(nounJam);
   if (!tree) throw new Error('unable to cue noun jam');

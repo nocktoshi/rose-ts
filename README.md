@@ -116,9 +116,9 @@ Wasm exposes `PublicKey` as a type alias to `CheetahPoint` with free functions (
 
 - **HTLC / wallet convention:** Hax preimages in lock trees use the **structural** hash-noun digest (`hashPreimage` / `hashStructuredNoun` / node “hax check”).
 - **rose-ts `addPreimage`:** Cues jam, hashes with `hashNounStructural`, and only attaches when that digest appears in the spend condition’s hax preimage set.
-- **wasm / Rust `SpendBuilder::add_preimage`:** Uses `preimage.hash()` (varlen / “whole” noun hash via Dyck + leaves).
+- **wasm / Rust (`iris-rs` #25):** Preimages are `BasedNoun` values. `basedNounHash` is the structural hash-noun. `hashNoun` remains the whole-noun varlen hash.
 
-For HTLC locks built with `hashPreimage(jam)` (as in `htlcOrLock`), **rose-ts correctly attaches claim preimages**. Wasm may not attach the same jam when the spend condition lists structural digests — claim spends built only in wasm should be validated before broadcast.
+HTLC locks built with `hashPreimage(jam)` (as in `htlcOrLock`) attach claim preimages against that structural digest.
 
 ### Memo / blob note-data
 

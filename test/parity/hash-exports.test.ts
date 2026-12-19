@@ -3,7 +3,7 @@ import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {describe, it} from 'vitest';
 import * as RoseTs from '../../src/index.js';
-import {getWasm} from '../helpers/wasm.js';
+import {getWasm, wasmHashPreimage} from '../helpers/wasm.js';
 import {expectParity} from '../helpers/parity.js';
 import {HAX_PREIMAGE_JAM} from '../fixtures/hax.js';
 
@@ -22,9 +22,9 @@ describe('parity: exported hash helpers', () => {
     );
   });
 
-  it('hashStructuredNoun matches wasm hashPreimage on golden jam', async () => {
+  it('hashStructuredNoun matches wasm basedNounHash on golden jam', async () => {
     const wasm = await getWasm();
-    const wasmDigest = wasm.hashPreimage(HAX_PREIMAGE_JAM);
+    const wasmDigest = wasmHashPreimage(wasm, HAX_PREIMAGE_JAM);
     const tsDigest = RoseTs.hashStructuredNoun(HAX_PREIMAGE_JAM);
     expectParity('hashStructuredNoun', wasmDigest, tsDigest);
   });

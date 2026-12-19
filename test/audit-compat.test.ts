@@ -1,6 +1,6 @@
 import {describe, it, expect} from 'vitest';
 import * as RoseTs from '../src/index.js';
-import {getWasm} from './helpers/wasm.js';
+import {getWasm, wasmHashPreimage} from './helpers/wasm.js';
 
 // Reproduces atomic-nock/src/nock/lock.ts lockNock(): a manually-constructed
 // HTLC seed object that OMITS output_source (and uses a hash-string lock_root).
@@ -75,10 +75,10 @@ describe('COMPAT: HTLC secret roundtrip jam(tasBelts(hex)) -> hashPreimage (swap
       expect(Array.from(tsJam)).toEqual(Array.from(wasmJam));
       // hNock = hashPreimage(jam); seller, buyer, and node must agree.
       const tsH = RoseTs.hashPreimage(tsJam);
-      expect(tsH).toBe(wasm.hashPreimage(wasmJam));
+      expect(tsH).toBe(wasmHashPreimage(wasm, wasmJam));
       // cross: TS hashing wasm's jam and vice-versa (seller≠buyer impl).
       expect(RoseTs.hashPreimage(wasmJam)).toBe(tsH);
-      expect(wasm.hashPreimage(tsJam)).toBe(tsH);
+      expect(wasmHashPreimage(wasm, tsJam)).toBe(tsH);
     });
   }
 });

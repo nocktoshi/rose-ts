@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@nockchain/rose-wasm": "0.2.0-alpha.4",
+    "@nockbox/iris-wasm": "^0.2.2",
     "@types/node": "25.9.3",
     "eslint": "^10.5.0",
     "eslint-plugin-prefer-arrow-functions": "^3.9.1",

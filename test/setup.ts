@@ -23,6 +23,6 @@ globalThis.fetch = (async (input: unknown, init?: unknown) => {
 }) as typeof fetch;
 
 beforeAll(async () => {
-  const init = (await import('@nockchain/rose-wasm')).default;
+  const init = (await import('@nockbox/iris-wasm')).default;
   await init();
 });

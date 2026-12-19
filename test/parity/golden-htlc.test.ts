@@ -1,6 +1,6 @@
 import {describe, it, expect} from 'vitest';
 import * as RoseTs from '../../src/index.js';
-import {getWasm} from '../helpers/wasm.js';
+import {getWasm, wasmHashPreimage} from '../helpers/wasm.js';
 import {expectParity} from '../helpers/parity.js';
 import {HAX_PREIMAGE_JAM, HAX_PREIMAGE_DIGEST} from '../fixtures/hax.js';
 
@@ -16,7 +16,7 @@ const GOLDEN = {
 describe('parity: golden HTLC vectors (atomic-nock rose.test.ts)', () => {
   it('hashPreimage on golden hax jam', async () => {
     const wasm = await getWasm();
-    const wasmDigest = wasm.hashPreimage(HAX_PREIMAGE_JAM);
+    const wasmDigest = wasmHashPreimage(wasm, HAX_PREIMAGE_JAM);
     const tsDigest = RoseTs.hashPreimage(HAX_PREIMAGE_JAM);
     expectParity('hashPreimage', wasmDigest, tsDigest);
     expect(tsDigest).toBe(GOLDEN.hashPreimageDigest);

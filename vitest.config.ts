@@ -24,7 +24,7 @@ export default defineConfig({
     testTimeout: 120_000,
     server: {
       deps: {
-        inline: [/@nockchain\/rose-wasm/, /@noble\/hashes/, /@scure\//],
+        inline: [/@nockbox\/iris-wasm/, /@noble\/hashes/, /@scure\//],
       },
     },
   },
