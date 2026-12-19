@@ -153,6 +153,10 @@ const lockPrimitiveToGrpc = (prim: LockPrimitive): GrpcLockPrimitive => {
     }
     case 'brn':
       return {primitive: {$case: 'burn', burn: {}}};
+    case 'pqk':
+      throw new Error(
+        'gRPC schema has no %pqk primitive; Sige broadcast is gated until RPC support lands',
+      );
   }
 };
 
@@ -237,7 +241,7 @@ const witnessSpendToGrpc = (spend: Spend1V1): WitnessSpend => ({
 });
 
 const spendToGrpc = (spend: SpendV1): Spend | undefined => {
-  if (spend.tag !== 1) return undefined;
+  if (spend.tag !== 1 && spend.tag !== 2) return undefined;
   return {spend_kind: {$case: 'witness', witness: witnessSpendToGrpc(spend)}};
 };
 

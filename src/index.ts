@@ -21,6 +21,9 @@ export type {
   NoteData,
   NoteV1,
   Pkh,
+  Pqk,
+  PqkSignature,
+  PqkWitnessEntry,
   RawTxV1,
   SeedV1,
   Signature,
@@ -30,6 +33,7 @@ export type {
   TxLock,
   Witness,
 } from './types.js';
+export {isWitnessSpend} from './types.js';
 
 export type {Balance, BalanceEntry} from './rpc/types.js';
 export type {GrpcBlocks, GrpcBlockEntry} from './rpc/client.js';
@@ -134,6 +138,7 @@ export {
   witnessFromLockMerkleProof,
   witnessClearSignatures,
   witnessWithPkhSignature,
+  witnessWithPqkSignature,
   witnessWithHaxPreimage,
   spendV1FromLock,
   multisigLock,
@@ -175,3 +180,43 @@ export {
   digestFromMessageBytes,
 } from './core/digest.js';
 export type {DigestBelts} from './core/digest.js';
+
+export {
+  pqRoot,
+  kdfOut,
+  nextUsableIdx,
+  slotUsable,
+  ma1Reject,
+  lmsKeygen,
+  lmsSign,
+  lmsVerify,
+  lmsSelfVerify,
+  slhKeygenFromSeeds,
+  slhSignHedged,
+  slhSignDeterministic,
+  slhVerify,
+  pqkMsg,
+  pqkTxMsg,
+  encode40FromDigest,
+  hashPqkPk,
+  lockRootV2,
+  firstNameOfRoot,
+  pqkDigests,
+  purePqkLock,
+  purePqkLockFromKeys,
+  spendConditionPqk,
+  isPurePqkLock,
+  derivePqSlot,
+  derivePqSlotFromMnemonic,
+  pack7,
+  unpack7,
+  hexToBytes,
+  bytesToHex,
+  signPqkMessage,
+  isPqkSpendMessage,
+  type LmsHeight,
+  type LmsKey,
+  type SlhKey,
+  type PqSlot,
+  type PqkBranch,
+} from './pq/index.js';

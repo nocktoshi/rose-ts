@@ -90,6 +90,12 @@ const lockPrimitiveToPb = (prim: LockPrimitive): Record<string, unknown> => {
         : [];
       return {primitive: {Pkh: {m: prim.m, hashes}}};
     }
+    case 'pqk': {
+      const hashes = Array.isArray(prim.hashes)
+        ? (prim.hashes as Digest[])
+        : [];
+      return {primitive: {Pqk: {m: prim.m, hashes}}};
+    }
     case 'tim':
       return {primitive: {Tim: prim}};
     case 'hax': {
@@ -156,6 +162,9 @@ const spendToPb = (spend: SpendV1): Record<string, unknown> | null => {
           lock_merkle_proof: lockMerkleProofToPb(s.witness.lock_merkle_proof),
           pkh_signature: pkhSignatureToPb(s.witness.pkh_signature),
           hax: haxMapToPb(s.witness.hax_map),
+          ...(s.witness.pqk_map && s.witness.pqk_map.length > 0
+            ? {pqk_map: s.witness.pqk_map}
+            : {}),
         },
         seeds: (Array.isArray(s.seeds) ? s.seeds : []).map(seedToPb),
         fee: {value: s.fee},

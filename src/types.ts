@@ -50,8 +50,15 @@ export interface Hax {
   preimages: ZSet<Digest>;
 }
 
+/** `%pqk` m-of-n over public-key hashes (Sige). Same wire shape as `%pkh`. */
+export interface Pqk {
+  m: number;
+  hashes: ZSet<Digest>;
+}
+
 export type LockPrimitive =
   | ({tag: 'pkh'} & Pkh)
+  | ({tag: 'pqk'} & Pqk)
   | ({tag: 'tim'} & LockTim)
   | ({tag: 'hax'} & Hax)
   | {tag: 'brn'};
@@ -152,11 +159,23 @@ export interface Signature {
 /** Wire: `[pkh_digest, [pubkey_base58, signature]][]` */
 export type PkhSignature = [Digest, [string, Signature]][];
 
+/** Provisional `%pqk` witness entry. Consensus noun layout is still pending. */
+export interface PqkWitnessEntry {
+  alg: 'lms-sha' | 'slh-sha';
+  pk: string;
+  sig: string;
+}
+
+/** Wire: `[H(pk), {alg, pk, sig}][]` with pk/sig as hex. */
+export type PqkSignature = [Digest, PqkWitnessEntry][];
+
 export interface Witness {
   lock_merkle_proof: LockMerkleProof;
   pkh_signature: PkhSignature;
   hax_map: ZMap<Digest, Noun>;
   tim: null;
+  /** Present on `%2` spends. Empty/omitted on v1 `%pkh` spends. */
+  pqk_map?: PqkSignature;
 }
 
 export type SeedsV1 = SeedV1[];
@@ -169,7 +188,13 @@ export interface Spend1V1 {
 
 export type SpendV1 =
   | {tag: 0; signature: unknown; seeds: SeedsV1; fee: Nicks}
-  | ({tag: 1} & Spend1V1);
+  | ({tag: 1} & Spend1V1)
+  | ({tag: 2} & Spend1V1);
+
+export const isWitnessSpend = (
+  spend: SpendV1,
+): spend is ({tag: 1} | {tag: 2}) & Spend1V1 =>
+  spend.tag === 1 || spend.tag === 2;
 
 /** Wire: `[name, spend][]` */
 export type SpendsV1 = [Name, SpendV1][];
@@ -293,6 +318,7 @@ export interface TxLock {
 /** Missing unlock primitives on a spend (wasm `MissingUnlocks`). */
 export type MissingUnlocks =
   | {Pkh: {num_sigs: number; sig_of: Digest[]}}
+  | {Pqk: {num_sigs: number; sig_of: Digest[]}}
   | {Hax: {preimages_for: Digest[]}}
   | 'Brn'
   | {Sig: {num_sigs: number; sig_of: Uint8Array[]}};

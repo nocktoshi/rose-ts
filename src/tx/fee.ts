@@ -17,7 +17,7 @@ const seedNoteDataWords = (seed: SeedV1): bigint =>
   noteDataFeeWords(seed.note_data);
 
 export const spendCalcWords = (spend: SpendV1): [bigint, bigint] => {
-  if (spend.tag !== 1) {
+  if (spend.tag !== 1 && spend.tag !== 2) {
     const seeds = Array.isArray(spend.seeds) ? spend.seeds : [];
     const seedWords = seeds.reduce((acc, s) => acc + seedNoteDataWords(s), 0n);
     return [seedWords, 0n];

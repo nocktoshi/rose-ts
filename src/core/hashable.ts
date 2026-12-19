@@ -98,6 +98,8 @@ export const hashLockPrimitive = (prim: LockPrimitive): DigestBelts => {
   switch (prim.tag) {
     case 'pkh':
       return hashTuple(hashString('pkh'), hashPkh(prim));
+    case 'pqk':
+      return hashTuple(hashString('pqk'), hashPkh(prim));
     case 'tim':
       return hashTuple(hashString('tim'), hashLockTim(prim));
     case 'hax':

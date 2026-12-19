@@ -54,6 +54,10 @@ export const lockPrimitiveFromProtobuf = (pb: {
     const pkh = prim['Pkh'] as {m: number; hashes: string[]};
     return {tag: 'pkh', ...pkhFromPb(pkh)};
   }
+  if ('Pqk' in prim) {
+    const pqk = prim['Pqk'] as {m: number; hashes: string[]};
+    return {tag: 'pqk', ...pkhFromPb(pqk)};
+  }
   if ('Tim' in prim) {
     return {
       tag: 'tim',

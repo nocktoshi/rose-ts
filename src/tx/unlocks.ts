@@ -18,7 +18,7 @@ const spendConditionBrn = (sc: SpendCondition): boolean =>
 
 /** rose-nockchain-types `SpendBuilder::missing_unlocks`. */
 export const computeMissingUnlocks = (spend: SpendV1): MissingUnlocks[] => {
-  if (spend.tag !== 1) return [];
+  if (spend.tag !== 1 && spend.tag !== 2) return [];
   const s = spend as Spend1V1;
   const missing: MissingUnlocks[] = [];
   const presentSigs = new Set(
@@ -26,7 +26,23 @@ export const computeMissingUnlocks = (spend: SpendV1): MissingUnlocks[] => {
       ([pkh]) => pkh,
     ),
   );
+  const presentPqk = new Set(
+    (Array.isArray(s.witness.pqk_map) ? s.witness.pqk_map : []).map(([h]) => h),
+  );
   const sc = s.witness.lock_merkle_proof.spend_condition;
+
+  for (const p of sc.filter(x => x.tag === 'pqk')) {
+    const hashes = Array.isArray(p.hashes) ? (p.hashes as Digest[]) : [];
+    const checked = hashes.filter(h => presentPqk.has(h));
+    if (checked.length < p.m) {
+      missing.push({
+        Pqk: {
+          num_sigs: p.m - checked.length,
+          sig_of: hashes.filter(h => !presentPqk.has(h)),
+        },
+      });
+    }
+  }
 
   for (const p of spendConditionPkh(sc)) {
     const hashes = Array.isArray(p.hashes) ? (p.hashes as Digest[]) : [];
@@ -69,6 +85,13 @@ export const missingUnlocksFee = (
     if (typeof mu === 'object' && 'Pkh' in mu) {
       fee +=
         (BigInt(settings.cost_per_word) * 35n * BigInt(mu.Pkh.num_sigs)) /
+        BigInt(settings.witness_word_div);
+    }
+    // SLH-DSA witnesses are ~7856 B; estimate conservatively so auto-fee
+    // covers PQ unlocks before the signature is attached.
+    if (typeof mu === 'object' && 'Pqk' in mu) {
+      fee +=
+        (BigInt(settings.cost_per_word) * 1200n * BigInt(mu.Pqk.num_sigs)) /
         BigInt(settings.witness_word_div);
     }
   }

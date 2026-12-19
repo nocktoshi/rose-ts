@@ -8,6 +8,7 @@ import type {
   Noun,
   Nicks,
   PkhSignature,
+  PqkWitnessEntry,
   SeedsV1,
   Signature,
   SpendCondition,
@@ -65,11 +66,26 @@ export const witnessFromLockMerkleProof = (
   };
 };
 
-export const witnessClearSignatures = (witness: Witness): Witness => ({
-  ...witness,
-  pkh_signature: [],
-  hax_map: [],
-});
+export const witnessClearSignatures = (witness: Witness): Witness => {
+  const next: Witness = {
+    ...witness,
+    pkh_signature: [],
+    hax_map: [],
+  };
+  if (witness.pqk_map) next.pqk_map = [];
+  return next;
+};
+
+export const witnessWithPqkSignature = (
+  witness: Witness,
+  entry: [Digest, PqkWitnessEntry],
+): Witness => {
+  const pqk = [...(witness.pqk_map ?? [])];
+  const idx = pqk.findIndex(([h]) => h === entry[0]);
+  if (idx >= 0) pqk[idx] = entry;
+  else pqk.push(entry);
+  return {...witness, pqk_map: pqk};
+};
 
 export const witnessWithPkhSignature = (
   witness: Witness,
@@ -116,6 +132,13 @@ export const spendV1FromLock = (
   },
 ): SpendV1 => {
   let witness = witnessNew(lock, lockSpIndex);
+  if (
+    !Array.isArray(lock) &&
+    lock.tag === 2 &&
+    lockSpendCondition(lock, lockSpIndex).some(p => p.tag === 'pqk')
+  ) {
+    witness.pqk_map = [];
+  }
   if (unlocks?.pkhSignatures) {
     for (const entry of unlocks.pkhSignatures) {
       witness = witnessWithPkhSignature(witness, entry);
@@ -126,7 +149,10 @@ export const spendV1FromLock = (
       witness = witnessWithHaxPreimage(witness, digest, noun);
     }
   }
-  return spendV1NewWitness(witness, seeds, fee);
+  const hasPqk = witness.lock_merkle_proof.spend_condition.some(
+    p => p.tag === 'pqk',
+  );
+  return spendV1NewWitness(witness, seeds, fee, hasPqk ? 2 : 1);
 };
 
 export const spendConditionFromWitness = (w: Witness): SpendCondition =>

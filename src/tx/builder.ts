@@ -23,6 +23,7 @@ import type {
   Witness,
   InputDisplay,
 } from '../types.js';
+import {isWitnessSpend} from '../types.js';
 import {
   lockRootHash,
   noteDataEmpty,
@@ -43,6 +44,11 @@ import {
 } from '../hash/tx.js';
 import {PrivateKey} from '../crypto/privateKey.js';
 import {hashPublicKey} from '../crypto/index.js';
+import {isPurePqkLock} from '../pq/lock.js';
+import {pqkMsg} from '../pq/message.js';
+import {signPqkMessage, type PqkBranch} from '../pq/sign.js';
+import type {PqSlot} from '../pq/derive.js';
+import {witnessWithPqkSignature} from './witness.js';
 import {cheetahPointToBase58, publicKeyFromBeBytes} from '../crypto/cheetah.js';
 import {cue} from '../noun/cue.js';
 import {hashNounStructural, nounIsBased} from '../hash/structural.js';
@@ -86,7 +92,7 @@ const totalGifts = (spend: SpendV1): bigint => {
 };
 
 const noteInfoFromSpend = (name: Name, spend: SpendV1): NoteInfo | null => {
-  if (spend.tag !== 1) return null;
+  if (!isWitnessSpend(spend)) return null;
   const firstSeed = spend.seeds[0];
   if (!firstSeed) return null;
   const gifts = totalGifts(spend);
@@ -133,7 +139,7 @@ export class SpendBuilder {
     input: ReturnType<typeof getDisplayInput>,
     refundLock: LockRoot | null,
   ): SpendBuilder | null {
-    if (spend.tag !== 1 || !isV1DisplayInput(input)) return null;
+    if (!isWitnessSpend(spend) || !isV1DisplayInput(input)) return null;
     return SpendBuilder.fromSpend(name, spend, refundLock);
   }
 
@@ -183,8 +189,9 @@ export class SpendBuilder {
       hash: noteHash(note),
     };
     const witness = witnessFromLock(lock, lockSpIndex);
+    if (isPurePqkLock(lock)) witness.pqk_map = [];
     const spend: SpendV1 = {
-      tag: 1,
+      tag: isPurePqkLock(lock) ? 2 : 1,
       witness,
       seeds: [],
       fee: '0' as Nicks,
@@ -222,24 +229,24 @@ export class SpendBuilder {
 
   seed(seed: SeedV1): void {
     this.invalidateSigs();
-    if (this.spend.tag !== 1) return;
+    if (!isWitnessSpend(this.spend)) return;
     this.spend.seeds.push(seed);
   }
 
   fee(feePortion: Nicks): void {
-    if (this.spend.tag !== 1) return;
+    if (!isWitnessSpend(this.spend)) return;
     if (this.spend.fee !== feePortion) this.invalidateSigs();
     this.spend.fee = feePortion;
   }
 
   curRefund(): SeedV1 | undefined {
-    if (!this.refundLock || this.spend.tag !== 1) return undefined;
+    if (!this.refundLock || !isWitnessSpend(this.spend)) return undefined;
     const rlh = lockRootHash(this.refundLock);
     return this.spend.seeds.find(s => lockRootHash(s.lock_root) === rlh);
   }
 
   computeRefund(includeLockData: boolean): void {
-    if (!this.refundLock || this.spend.tag !== 1) return;
+    if (!this.refundLock || !isWitnessSpend(this.spend)) return;
     this.invalidateSigs();
     const rlh = lockRootHash(this.refundLock);
     this.spend.seeds = this.spend.seeds.filter(
@@ -260,14 +267,14 @@ export class SpendBuilder {
   }
 
   isBalanced(): boolean {
-    if (this.spend.tag !== 1) return false;
+    if (!isWitnessSpend(this.spend)) return false;
     let sum = 0n;
     for (const s of this.spend.seeds) sum += BigInt(s.gift);
     return this.noteInfo.assets === String(sum + BigInt(this.spend.fee));
   }
 
   addPreimage(preimageJam: Uint8Array): Digest | undefined {
-    if (this.spend.tag !== 1) return undefined;
+    if (!isWitnessSpend(this.spend)) return undefined;
     const tree = cue(preimageJam);
     if (!tree) return undefined;
     // Hax preimages must be `based` (every atom a field element) — the node
@@ -299,7 +306,7 @@ export class SpendBuilder {
   }
 
   setWitness(witness: Witness): void {
-    if (this.spend.tag !== 1) return;
+    if (!isWitnessSpend(this.spend)) return;
     this.invalidateSigs();
     this.spend.witness = structuredClone(witness);
   }
@@ -309,7 +316,7 @@ export class SpendBuilder {
     pubkeyBase58: string,
     signature: Signature,
   ): void {
-    if (this.spend.tag !== 1) return;
+    if (!isWitnessSpend(this.spend)) return;
     this.spend.witness = witnessWithPkhSignature(this.spend.witness, [
       pkh,
       [pubkeyBase58, signature],
@@ -317,7 +324,7 @@ export class SpendBuilder {
   }
 
   pushHaxPreimage(digest: Digest, preimageNoun: Noun): void {
-    if (this.spend.tag !== 1) return;
+    if (!isWitnessSpend(this.spend)) return;
     this.spend.witness = witnessWithHaxPreimage(
       this.spend.witness,
       digest,
@@ -326,8 +333,9 @@ export class SpendBuilder {
   }
 
   invalidateSigs(): void {
-    if (this.spend.tag !== 1) return;
+    if (!isWitnessSpend(this.spend)) return;
     this.spend.witness.pkh_signature = [];
+    if (this.spend.witness.pqk_map) this.spend.witness.pqk_map = [];
   }
 
   /**
@@ -341,7 +349,7 @@ export class SpendBuilder {
     publicKeyBeBytes: Uint8Array,
     signDigest: (digest: Digest) => Promise<Signature> | Signature,
   ): Promise<boolean> {
-    if (this.spend.tag !== 1) return false;
+    if (!isWitnessSpend(this.spend)) return false;
     const pkh = hashPublicKey(publicKeyBeBytes) as Digest;
     const sc = spendConditionFromLmp(this.spend.witness.lock_merkle_proof);
     for (const prim of sc) {
@@ -373,6 +381,32 @@ export class SpendBuilder {
     return this.signWith(signingKey.publicKey, digest =>
       signingKey.signDigest(digest),
     );
+  }
+
+  /**
+   * Sign a `%pqk` spend condition. LMS requires `lmsQ` (the reserved leaf).
+   * SLH-DSA is stateless. Pure `%2` locks must not carry `%pkh` signatures.
+   */
+  signPqk(slot: PqSlot, branch: PqkBranch, lmsQ?: number): boolean {
+    if (!isWitnessSpend(this.spend)) return false;
+    const hpk = branch === 'lms' ? slot.hLms : slot.hSlh;
+    const sc = spendConditionFromLmp(this.spend.witness.lock_merkle_proof);
+    for (const prim of sc) {
+      if (prim.tag !== 'pqk') continue;
+      const hashes = Array.isArray(prim.hashes)
+        ? (prim.hashes as Digest[])
+        : [];
+      if (!hashes.includes(hpk)) continue;
+      const msg = pqkMsg(hashSpendV1SigHash(this.spend as Spend1V1));
+      const {entry} = signPqkMessage(slot, branch, msg, lmsQ);
+      this.spend.witness = witnessWithPqkSignature(this.spend.witness, [
+        hpk,
+        entry,
+      ]);
+      this.spend.tag = 2;
+      return true;
+    }
+    return false;
   }
 }
 
@@ -428,7 +462,7 @@ export class TxBuilder {
   curFee(): Nicks {
     let total = 0n;
     for (const sb of this.spends.values()) {
-      if (sb.spend.tag === 1) total += BigInt(sb.spend.fee);
+      if (isWitnessSpend(sb.spend)) total += BigInt(sb.spend.fee);
     }
     return String(total) as Nicks;
   }
@@ -451,10 +485,28 @@ export class TxBuilder {
     includeLockData: boolean,
     outputExtras?: OutputNoteData,
   ): void {
+    this.simpleSpendBaseLocks(
+      notes,
+      spendConditionNewPkh(pkhSingle(recipient)),
+      gift,
+      spendConditionNewPkh(pkhSingle(refundPkh)),
+      includeLockData,
+      outputExtras,
+    );
+  }
+
+  /** Like {@link simpleSpendBase} but recipient/refund are lock roots (Sige `%2`). */
+  simpleSpendBaseLocks(
+    notes: [Note, [Lock, number] | null][],
+    recipientLock: LockRoot,
+    gift: Nicks,
+    refundLock: LockRoot,
+    includeLockData: boolean,
+    outputExtras?: OutputNoteData,
+  ): void {
     if (BigInt(gift) === 0n)
       throw new Error('Cannot create a transaction with zero gift');
 
-    const refundLock: LockRoot = spendConditionNewPkh(pkhSingle(refundPkh));
     let remainingGift = BigInt(gift);
 
     for (const [note, spendCondition] of notes) {
@@ -472,9 +524,6 @@ export class TxBuilder {
       );
 
       if (giftPortion > 0n) {
-        const recipientLock: LockRoot = spendConditionNewPkh(
-          pkhSingle(recipient),
-        );
         const seed = mutSpend.buildSeed(
           recipientLock,
           String(giftPortion) as Nicks,
@@ -517,6 +566,35 @@ export class TxBuilder {
       recipient,
       gift,
       refundPkh,
+      includeLockData,
+      outputExtras,
+    );
+    this.finishSimpleSpend(feeOverride, includeLockData);
+  }
+
+  /** Spend notes to a lock-root recipient (Sige `%2` or hashed lock). */
+  simpleSpendToLock(
+    notes: Note[],
+    locks: TxLock[],
+    recipientLock: LockRoot,
+    gift: Nicks,
+    feeOverride: Nicks | null | undefined,
+    refundLock: LockRoot,
+    includeLockData: boolean,
+    outputExtras?: OutputNoteData,
+  ): void {
+    if (notes.length !== locks.length) {
+      throw new Error('notes and locks must have the same length');
+    }
+    const zipped: [Note, [Lock, number] | null][] = notes.map((n, i) => [
+      n,
+      [mustAt(locks, i).lock, mustAt(locks, i).lock_sp_index],
+    ]);
+    this.simpleSpendBaseLocks(
+      zipped,
+      recipientLock,
+      gift,
+      refundLock,
       includeLockData,
       outputExtras,
     );
@@ -655,10 +733,9 @@ export class TxBuilder {
     for (const s of this.spends.values()) {
       if (!s.refundLock) continue;
       const rlh = lockRootHash(s.refundLock);
-      const refunds =
-        s.spend.tag === 1
-          ? s.spend.seeds.filter(v => lockRootHash(v.lock_root) === rlh).length
-          : 0;
+      const refunds = isWitnessSpend(s.spend)
+        ? s.spend.seeds.filter(v => lockRootHash(v.lock_root) === rlh).length
+        : 0;
       refundCounts.set(rlh, (refundCounts.get(rlh) ?? 0) + refunds);
     }
 
@@ -678,8 +755,8 @@ export class TxBuilder {
         const bnra =
           BigInt(b.noteInfo.assets) - BigInt(b.curRefund()?.gift ?? '0');
         if (anra !== bnra) return bnra > anra ? 1 : -1;
-        const af = BigInt(a.spend.tag === 1 ? a.spend.fee : '0');
-        const bf = BigInt(b.spend.tag === 1 ? b.spend.fee : '0');
+        const af = BigInt(isWitnessSpend(a.spend) ? a.spend.fee : '0');
+        const bf = BigInt(isWitnessSpend(b.spend) ? b.spend.fee : '0');
         if (af !== bf) return bf > af ? 1 : -1;
         return compareNames(b.noteInfo.name, a.noteInfo.name);
       });
@@ -689,7 +766,7 @@ export class TxBuilder {
         if (!rs) continue;
         const subRefund = BigInt(rs.gift) < feeLeft ? BigInt(rs.gift) : feeLeft;
         if (subRefund > 0n) {
-          const cur = BigInt(s.spend.tag === 1 ? s.spend.fee : '0');
+          const cur = BigInt(isWitnessSpend(s.spend) ? s.spend.fee : '0');
           s.fee(String(cur + subRefund) as Nicks);
           feeLeft -= subRefund;
           s.computeRefund(includeLockData);
@@ -730,7 +807,7 @@ export class TxBuilder {
 
         const subRefund = BigInt(rs.gift) < feeLeft ? BigInt(rs.gift) : feeLeft;
         if (subRefund > 0n) {
-          const cur = BigInt(r.spend.tag === 1 ? r.spend.fee : '0');
+          const cur = BigInt(isWitnessSpend(r.spend) ? r.spend.fee : '0');
           r.fee(String(cur + subRefund) as Nicks);
           feeLeft -= subRefund;
           r.computeRefund(includeLockData);
@@ -750,12 +827,16 @@ export class TxBuilder {
         const bnra =
           BigInt(b.noteInfo.assets) - BigInt(b.curRefund()?.gift ?? '0');
         const aor =
-          a.spend.tag === 1 && a.spend.seeds.length === 1 && !!a.curRefund();
+          isWitnessSpend(a.spend) &&
+          a.spend.seeds.length === 1 &&
+          !!a.curRefund();
         const bor =
-          b.spend.tag === 1 && b.spend.seeds.length === 1 && !!b.curRefund();
+          isWitnessSpend(b.spend) &&
+          b.spend.seeds.length === 1 &&
+          !!b.curRefund();
         if (aor !== bor) return bor ? 1 : -1;
-        const af = BigInt(a.spend.tag === 1 ? a.spend.fee : '0');
-        const bf = BigInt(b.spend.tag === 1 ? b.spend.fee : '0');
+        const af = BigInt(isWitnessSpend(a.spend) ? a.spend.fee : '0');
+        const bf = BigInt(isWitnessSpend(b.spend) ? b.spend.fee : '0');
         if (af !== bf) return af > bf ? -1 : 1;
         if (anra !== bnra) return anra > bnra ? 1 : -1;
         return compareNames(b.noteInfo.name, a.noteInfo.name);
@@ -767,18 +848,18 @@ export class TxBuilder {
         if (!s.refundLock) continue;
         const rlh = lockRootHash(s.refundLock);
         const addRefund =
-          BigInt(s.spend.tag === 1 ? s.spend.fee : '0') < refundLeft
-            ? BigInt(s.spend.tag === 1 ? s.spend.fee : '0')
+          BigInt(isWitnessSpend(s.spend) ? s.spend.fee : '0') < refundLeft
+            ? BigInt(isWitnessSpend(s.spend) ? s.spend.fee : '0')
             : refundLeft;
 
         if (addRefund > 0n) {
-          const cur = BigInt(s.spend.tag === 1 ? s.spend.fee : '0');
+          const cur = BigInt(isWitnessSpend(s.spend) ? s.spend.fee : '0');
           s.fee(String(cur - addRefund) as Nicks);
           refundLeft -= addRefund;
           s.computeRefund(includeLockData);
         }
 
-        if (BigInt(s.spend.tag === 1 ? s.spend.fee : '0') === addRefund) {
+        if (BigInt(isWitnessSpend(s.spend) ? s.spend.fee : '0') === addRefund) {
           returnToPool.push(s.noteInfo.name);
           const [swInit, ww] = spendCalcWords(s.spend);
           let sw = swInit;
@@ -833,6 +914,23 @@ export class TxBuilder {
     );
   }
 
+  /**
+   * Sign every `%pqk` spend. `lmsQFor` returns the reserved leaf for that input
+   * when `branch` is `lms`.
+   */
+  signPqk(
+    slot: PqSlot,
+    branch: PqkBranch,
+    lmsQFor?: (name: Name) => number,
+  ): void {
+    for (const sb of this.spends.values()) {
+      const q = branch === 'lms' ? lmsQFor?.(sb.noteInfo.name) : undefined;
+      if (!sb.signPqk(slot, branch, q)) {
+        throw new Error('pqk sign failed for input');
+      }
+    }
+  }
+
   validate(): void {
     const curFee = BigInt(this.curFee());
     const neededFee = BigInt(this.calcFee());
@@ -863,10 +961,10 @@ export class TxBuilder {
       // emit them in canonical Rust `SeedsV1` shape + ZSet order so the wasm /
       // wallet / node serde accepts the tx and the id is computed over the same
       // bytes everyone else sees.
-      if (spend.tag === 1) spend.seeds = canonicalSeedsV1(spend.seeds);
+      if (isWitnessSpend(spend)) spend.seeds = canonicalSeedsV1(spend.seeds);
       fullSpends.push([sb.noteInfo.name, spend]);
 
-      if (spend.tag === 1) {
+      if (isWitnessSpend(spend)) {
         const sc = spendConditionFromLmp(spend.witness.lock_merkle_proof);
         mixedInputs.push([sb.noteInfo.name, sc]);
         for (const seed of spend.seeds) {

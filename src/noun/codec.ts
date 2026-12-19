@@ -80,6 +80,8 @@ const encodeLockPrimitive = (prim: LockPrimitive): NounTree => {
   switch (prim.tag) {
     case 'pkh':
       return cons(encodeTas('pkh'), encodePkh(prim));
+    case 'pqk':
+      return cons(encodeTas('pqk'), encodePkh(prim));
     case 'tim':
       return cons(
         encodeTas('tim'),
@@ -210,13 +212,65 @@ const encodeHaxMap = (map: Witness['hax_map']): NounTree => {
   );
 };
 
-export const encodeWitness = (w: Witness): NounTree =>
-  encodeTuple([
+const encodeHexAtom = (hex: string): NounTree => {
+  const clean = hex.startsWith('0x') ? hex.slice(2) : hex;
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  // pq-bytes limbs as a Hoon list, plus length — provisional until consensus layout.
+  const limbs: NounTree[] = [];
+  for (let j = 0; j < Math.ceil(bytes.length / 7); j++) {
+    let v = 0n;
+    for (let i = 0; i < 7; i++) {
+      const idx = j * 7 + i;
+      v = (v << 8n) | BigInt(idx < bytes.length ? bytes[idx]! : 0);
+    }
+    limbs.push(encodeAtomU64(v));
+  }
+  let list: NounTree = encodeAtomU64(0n);
+  for (let i = limbs.length - 1; i >= 0; i--) {
+    list = encodeTuple([limbs[i]!, list]);
+  }
+  return encodeTuple([encodeAtomU64(BigInt(bytes.length)), list]);
+};
+
+const encodePqkMap = (map: Witness['pqk_map']): NounTree => {
+  const pairs = Array.isArray(map) ? map : [];
+  if (pairs.length === 0) return encodeAtomU64(0n);
+  const tree = buildZTree(
+    pairs.map(([key, value]) => ({key, value})),
+    e => e.key,
+    encodeDigest,
+  );
+  return encodeZTree(tree, e =>
+    encodeTuple([
+      encodeDigest(e.key),
+      encodeTas(e.value.alg),
+      encodeHexAtom(e.value.pk),
+      encodeHexAtom(e.value.sig),
+    ]),
+  );
+};
+
+export const encodeWitness = (w: Witness): NounTree => {
+  const pqk = w.pqk_map;
+  if (Array.isArray(pqk) && pqk.length > 0) {
+    return encodeTuple([
+      encodeLockMerkleProof(w.lock_merkle_proof),
+      encodePkhSignature(w.pkh_signature),
+      encodeHaxMap(w.hax_map),
+      encodeAtomU64(0n),
+      encodePqkMap(pqk),
+    ]);
+  }
+  return encodeTuple([
     encodeLockMerkleProof(w.lock_merkle_proof),
     encodePkhSignature(w.pkh_signature),
     encodeHaxMap(w.hax_map),
     encodeAtomU64(0n),
   ]);
+};
 
 export const encodeNoteData = (data: NoteData): NounTree => {
   if (data.length === 0) return encodeAtomU64(0n);

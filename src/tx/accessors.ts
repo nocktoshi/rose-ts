@@ -73,7 +73,7 @@ export const rawTxV1InputNames = (raw: RawTxV1): Name[] =>
 export const rawTxV1InputSpendConditions = (raw: RawTxV1): SpendCondition[] => {
   const conditions: SpendCondition[] = [];
   for (const [, spend] of raw.spends) {
-    if (spend.tag !== 1) return [];
+    if (spend.tag !== 1 && spend.tag !== 2) return [];
     const s = spend as Spend1V1;
     conditions.push(spendConditionFromWitness(s.witness));
   }

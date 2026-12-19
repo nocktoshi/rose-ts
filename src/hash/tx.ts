@@ -280,13 +280,42 @@ const hashHaxMap = (map: Witness['hax_map']): DigestBelts => {
   );
 };
 
-const hashWitnessBelts = (w: Witness): DigestBelts =>
-  hashNested(
+const hashPqkMap = (map: Witness['pqk_map']): DigestBelts => {
+  const pairs = Array.isArray(map) ? map : [];
+  if (pairs.length === 0) return hashU64(0n);
+  const tree = buildZTree(
+    pairs.map(([key, value]) => ({key, value})),
+    e => e.key,
+    encodeDigest,
+  );
+  return hashZNode(tree, e =>
+    hashNested(
+      hashDigest(e.key),
+      hashString(e.value.alg),
+      hashU64(BigInt(e.value.pk.length / 2)),
+      hashU64(BigInt(e.value.sig.length / 2)),
+    ),
+  );
+};
+
+const hashWitnessBelts = (w: Witness): DigestBelts => {
+  const pqk = w.pqk_map;
+  if (Array.isArray(pqk) && pqk.length > 0) {
+    return hashNested(
+      hashLockMerkleProof(w.lock_merkle_proof),
+      hashPkhSignature(w.pkh_signature),
+      hashHaxMap(w.hax_map),
+      hashU64(0n),
+      hashPqkMap(pqk),
+    );
+  }
+  return hashNested(
     hashLockMerkleProof(w.lock_merkle_proof),
     hashPkhSignature(w.pkh_signature),
     hashHaxMap(w.hax_map),
     hashU64(0n),
   );
+};
 
 export const hashWitnessDigest = (w: Witness): Digest =>
   hashToDigest(hashWitnessBelts(w));
@@ -294,10 +323,10 @@ export const hashWitnessDigest = (w: Witness): Digest =>
 export const hashPkhSignatureDigest = (sig: PkhSignature): Digest =>
   hashToDigest(hashPkhSignature(sig));
 
-const hashSpend1 = (spend: Spend1V1): DigestBelts => {
+const hashSpend1 = (spend: Spend1V1, tag: 1 | 2 = 1): DigestBelts => {
   const seeds = Array.isArray(spend.seeds) ? spend.seeds : [];
   return hashNested(
-    hashU64(1n),
+    hashU64(BigInt(tag)),
     hashWitnessBelts(spend.witness),
     hashSeedsV1(seeds),
     hashNicks(spend.fee),
@@ -318,7 +347,10 @@ export const hashSpendsV1 = (spends: SpendsV1): Digest => {
   );
   return hashToDigest(
     hashZNode(tree, e =>
-      hashNested(hashNameBelts(e.name), hashSpend1(e.spend as Spend1V1)),
+      hashNested(
+        hashNameBelts(e.name),
+        hashSpend1(e.spend as Spend1V1, e.spend.tag === 2 ? 2 : 1),
+      ),
     ),
   );
 };

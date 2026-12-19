@@ -210,6 +210,7 @@ const witnessFromPb = (pb: {
   lock_merkle_proof?: unknown;
   pkh_signature?: unknown;
   hax?: {hash?: unknown; value: number[]}[];
+  pqk_map?: Witness['pqk_map'];
 }): Witness => {
   const lockMerkleProof = lockMerkleProofFromPb(
     required(pb.lock_merkle_proof, 'Witness.lock_merkle_proof') as Parameters<
@@ -237,6 +238,7 @@ const witnessFromPb = (pb: {
     pkh_signature: pkhSignature,
     hax_map: haxMap,
     tim: null,
+    ...(Array.isArray(pb.pqk_map) ? {pqk_map: pb.pqk_map} : {}),
   };
 };
 
@@ -286,7 +288,8 @@ const spendFromPb = (pb: {spend_kind?: Record<string, unknown>}): SpendV1 => {
       'WitnessSpend.fee',
     );
     const spend: Spend1V1 = {witness, seeds, fee: fee as Spend1V1['fee']};
-    return {tag: 1, ...spend};
+    const tag = (witness.pqk_map?.length ?? 0) > 0 ? 2 : 1;
+    return {tag, ...spend};
   }
   if ('Legacy' in kind) {
     const l = kind['Legacy'] as {

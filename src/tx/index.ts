@@ -30,6 +30,7 @@ export {
   witnessFromLockMerkleProof,
   witnessClearSignatures,
   witnessWithPkhSignature,
+  witnessWithPqkSignature,
   witnessWithHaxPreimage,
   spendV1FromLock,
   spendConditionFromWitness,

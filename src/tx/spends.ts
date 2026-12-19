@@ -15,6 +15,7 @@ const cloneWitness = (w: Witness): Witness => ({
   pkh_signature: Array.isArray(w.pkh_signature) ? [...w.pkh_signature] : [],
   hax_map: Array.isArray(w.hax_map) ? [...w.hax_map] : [],
   tim: w.tim ?? null,
+  ...(Array.isArray(w.pqk_map) ? {pqk_map: [...w.pqk_map]} : {}),
 });
 
 const stripWitness = (w: Witness): Witness => ({
@@ -22,6 +23,7 @@ const stripWitness = (w: Witness): Witness => ({
   pkh_signature: [],
   hax_map: [],
   tim: null,
+  ...(Array.isArray(w.pqk_map) ? {pqk_map: []} : {}),
 });
 
 /** Split full witness spends into stripped spends + witness_data (rose-nockchain-types). */
@@ -32,7 +34,7 @@ export const splitWitness = (
   const data: [Name, Witness][] = [];
 
   for (const [name, spend] of spends) {
-    if (spend.tag !== 1) {
+    if (spend.tag !== 1 && spend.tag !== 2) {
       outSpends.push([name, spend]);
       continue;
     }
@@ -54,7 +56,8 @@ export const applyWitness = (
   }
 
   return spends.map(([name, spend]) => {
-    if (spend.tag !== 1) return [name, spend] as [Name, SpendV1];
+    if (spend.tag !== 1 && spend.tag !== 2)
+      return [name, spend] as [Name, SpendV1];
     const witness = witnessByName.get(nameKey(name));
     if (!witness) return [name, spend] as [Name, SpendV1];
     const merged = cloneWitness(witness);

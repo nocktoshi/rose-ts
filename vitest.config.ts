@@ -12,6 +12,10 @@ export default defineConfig({
       // @noble/hashes v2 only exports subpaths with a `.js` suffix.
       '@noble/hashes/hmac': noble('hmac.js'),
       '@noble/hashes/sha2': noble('sha2.js'),
+      '@noble/post-quantum/slh-dsa.js': path.resolve(
+        root,
+        'node_modules/@noble/post-quantum/slh-dsa.js',
+      ),
     },
   },
   test: {
