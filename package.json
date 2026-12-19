@@ -38,7 +38,7 @@
     "@noble/hashes": "2.2.0",
     "@noble/post-quantum": "0.8.0",
     "@scure/base": "2.2.0",
-    "@scure/bip39": "2.2.0"
+    "@scure/bip39": "2.5.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
