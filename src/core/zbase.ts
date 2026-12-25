@@ -1,10 +1,13 @@
 import {
   digestBeltsToBytes,
   digestFromBase58,
+  digestFromBelts,
+  digestToBase58,
   type DigestBelts,
 } from './digest.js';
 import {hashPair, hashU64} from './hashable.js';
-import {encodeDigest, nounOrderDigest} from '../noun/encode.js';
+import {encodeDigest} from '../noun/encode.js';
+import {hashNounWholeBelts} from '../hash/structural.js';
 import type {NounTree} from '../noun/types.js';
 
 export interface ZNode<E> {
@@ -29,10 +32,9 @@ interface OrderKey {
 }
 
 const orderKey = <K>(key: K, keyNoun: (k: K) => NounTree): OrderKey => {
-  const digest = nounOrderDigest(keyNoun(key));
-  const belts = digestFromBase58(digest);
+  const belts = digestFromBelts(hashNounWholeBelts(keyNoun(key)));
   return {
-    digest,
+    digest: digestToBase58(belts),
     order: digestBeltsToBytes(belts),
     mor: digestBeltsToBytes(hashPair(belts, belts)),
   };

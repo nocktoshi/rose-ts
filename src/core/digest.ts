@@ -16,13 +16,18 @@ export const beltsToUint = (belts: DigestBelts): bigint => {
   return result;
 };
 
-export const digestToBase58 = (belts: DigestBelts): string => {
-  let hex = beltsToUint(belts).toString(16);
-  if (hex.length % 2 !== 0) hex = '0' + hex;
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+const digestToBytes = (belts: DigestBelts): Uint8Array => {
+  let num = beltsToUint(belts);
+  const bytes = new Uint8Array(DIGEST_BYTE_LEN);
+  for (let i = DIGEST_BYTE_LEN - 1; i >= 0; i--) {
+    bytes[i] = Number(num & 0xffn);
+    num >>= 8n;
   }
+  return bytes;
+};
+
+export const digestToBase58 = (belts: DigestBelts): string => {
+  const bytes = digestToBytes(belts);
   let start = 0;
   while (start < bytes.length && bytes[start] === 0) start++;
   return base58.encode(bytes.subarray(start));
@@ -62,17 +67,8 @@ export const digestBeltsToBase58 = (belts: DigestBelts): string =>
   digestToBase58(belts);
 
 /** 40-byte big-endian representation (rose-ztd `Digest::to_bytes`). */
-export const digestBeltsToBytes = (belts: DigestBelts): Uint8Array => {
-  let hex = beltsToUint(belts).toString(16);
-  if (hex.length % 2 !== 0) hex = '0' + hex;
-  const raw = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < raw.length; i++) {
-    raw[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  const out = new Uint8Array(DIGEST_BYTE_LEN);
-  out.set(raw, DIGEST_BYTE_LEN - raw.length);
-  return out;
-};
+export const digestBeltsToBytes = (belts: DigestBelts): Uint8Array =>
+  digestToBytes(belts);
 
 export const digestBytesFromBase58 = (s: string): Uint8Array =>
   digestBeltsToBytes(digestFromBase58(s));

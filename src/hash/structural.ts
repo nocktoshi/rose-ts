@@ -1,6 +1,10 @@
 import {hashFixed, hashVarlen} from '../core/tip5/index.js';
 import {PRIME} from '../core/belt.js';
-import {digestFromBelts, digestToBase58} from '../core/digest.js';
+import {
+  digestFromBelts,
+  digestToBase58,
+  type DigestBelts,
+} from '../core/digest.js';
 import type {NounTree} from '../noun/types.js';
 
 /**
@@ -36,8 +40,11 @@ const structuralDigestBelts = (noun: NounTree): bigint[] => {
   return hashFixed([...l, ...r]);
 };
 
+export const hashNounStructuralBelts = (noun: NounTree): DigestBelts =>
+  digestFromBelts(structuralDigestBelts(noun));
+
 export const hashNounStructural = (noun: NounTree): string =>
-  digestToBase58(digestFromBelts(structuralDigestBelts(noun)));
+  digestToBase58(hashNounStructuralBelts(noun));
 
 export const hashNounWholeBelts = (noun: NounTree): bigint[] => {
   const leaves: bigint[] = [];

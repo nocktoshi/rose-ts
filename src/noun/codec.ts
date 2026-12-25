@@ -10,6 +10,7 @@ import {
   encodeTuple,
 } from './encode.js';
 import {cons, fromWire, type NounTree} from './types.js';
+import {createLru} from '../core/memo.js';
 import type {
   Digest,
   Lock,
@@ -272,14 +273,18 @@ export const encodeWitness = (w: Witness): NounTree => {
   ]);
 };
 
+const noteDataEncodeCache = createLru<string, NounTree>(4096);
+
 export const encodeNoteData = (data: NoteData): NounTree => {
   if (data.length === 0) return encodeAtomU64(0n);
-  const tree = buildZTree(
-    data.map(([key, noun]) => ({key, noun})),
-    e => e.key,
-    encodeTas,
-  );
-  return encodeZTree(tree, e =>
-    encodeTuple([encodeTas(e.key), fromWire(e.noun as NounWire)]),
-  );
+  return noteDataEncodeCache(JSON.stringify(data), () => {
+    const tree = buildZTree(
+      data.map(([key, noun]) => ({key, noun})),
+      e => e.key,
+      encodeTas,
+    );
+    return encodeZTree(tree, e =>
+      encodeTuple([encodeTas(e.key), fromWire(e.noun as NounWire)]),
+    );
+  });
 };

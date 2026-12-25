@@ -10,7 +10,8 @@ import {
 } from '../core/hashable.js';
 import {hashNameBelts} from './tx.js';
 import {digestFromBase58} from '../core/digest.js';
-import {hashNounStructural} from './structural.js';
+import {hashNounStructuralBelts} from './structural.js';
+import {createLru} from '../core/memo.js';
 import {encodePkh} from '../noun/codec.js';
 import {encodeAtomU64, encodeTuple} from '../noun/encode.js';
 import {cons, fromWire, toWire} from '../noun/types.js';
@@ -30,18 +31,23 @@ import type {DigestBelts} from '../core/digest.js';
 import type {NounWire} from '../noun/types.js';
 
 const hashNounWire = (noun: NounWire): DigestBelts =>
-  digestFromBase58(hashNounStructural(fromWire(noun)));
+  hashNounStructuralBelts(fromWire(noun));
+
+const noteDataHashCache = createLru<string, DigestBelts>(4096);
 
 export const hashNoteData = (data: NoteData): DigestBelts => {
   if (data.length === 0) return hashU64(0n);
-  const tree = buildZTree(
-    data.map(([key, noun]) => ({key, noun})),
-    e => e.key,
-    k => tasBelts(k),
-  );
-  return hashZNode(tree, e =>
-    hashPair(hashString(e.key), hashNounWire(e.noun as NounWire)),
-  );
+  const cached = noteDataHashCache(JSON.stringify(data), () => {
+    const tree = buildZTree(
+      data.map(([key, noun]) => ({key, noun})),
+      e => e.key,
+      k => tasBelts(k),
+    );
+    return hashZNode(tree, e =>
+      hashPair(hashString(e.key), hashNounWire(e.noun as NounWire)),
+    );
+  });
+  return [cached[0], cached[1], cached[2], cached[3], cached[4]];
 };
 
 export const noteDataFeeWords = (data: NoteData): bigint => {
