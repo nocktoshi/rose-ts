@@ -1,6 +1,5 @@
 import {
-  digestBeltsToBase58,
-  digestBytesFromBase58,
+  digestBeltsToBytes,
   digestFromBase58,
   type DigestBelts,
 } from './digest.js';
@@ -23,42 +22,49 @@ const compareBytes = (a: Uint8Array, b: Uint8Array): number => {
   return 0;
 };
 
-const tipEq = <K>(a: K, b: K, keyNoun: (k: K) => NounTree): boolean =>
-  nounOrderDigest(keyNoun(a)) === nounOrderDigest(keyNoun(b));
+interface OrderKey {
+  readonly digest: string;
+  readonly order: Uint8Array;
+  readonly mor: Uint8Array;
+}
 
-const gorTip = <K>(a: K, b: K, keyNoun: (k: K) => NounTree): boolean => {
-  const aBytes = digestBytesFromBase58(nounOrderDigest(keyNoun(a)));
-  const bBytes = digestBytesFromBase58(nounOrderDigest(keyNoun(b)));
-  return compareBytes(aBytes, bBytes) < 0;
+const orderKey = <K>(key: K, keyNoun: (k: K) => NounTree): OrderKey => {
+  const digest = nounOrderDigest(keyNoun(key));
+  const belts = digestFromBase58(digest);
+  return {
+    digest,
+    order: digestBeltsToBytes(belts),
+    mor: digestBeltsToBytes(hashPair(belts, belts)),
+  };
 };
-
-const doubleTip = <K>(key: K, keyNoun: (k: K) => NounTree): Uint8Array => {
-  const h = digestFromBase58(nounOrderDigest(keyNoun(key)));
-  const d = hashPair(h, h);
-  return digestBytesFromBase58(digestBeltsToBase58(d));
-};
-
-const morTip = <K>(a: K, b: K, keyNoun: (k: K) => NounTree): boolean =>
-  compareBytes(doubleTip(a, keyNoun), doubleTip(b, keyNoun)) < 0;
 
 const put = <K, E>(
   node: ZNode<E> | null,
   entry: E,
+  key: OrderKey,
   getKey: (e: E) => K,
+  keys: Map<E, OrderKey>,
   keyNoun: (k: K) => NounTree,
 ): [ZNode<E>, boolean] => {
   if (!node) {
     return [{entry, left: null, right: null}, true];
   }
-  const key = getKey(entry);
-  const nodeKey = getKey(node.entry);
-  if (tipEq(key, nodeKey, keyNoun)) {
+  const nodeKey = keys.get(node.entry) ?? orderKey(getKey(node.entry), keyNoun);
+  if (key.digest === nodeKey.digest) {
     return [node, false];
   }
-  if (gorTip(key, nodeKey, keyNoun)) {
-    const [newLeft, inserted] = put(node.left, entry, getKey, keyNoun);
+  if (compareBytes(key.order, nodeKey.order) < 0) {
+    const [newLeft, inserted] = put(
+      node.left,
+      entry,
+      key,
+      getKey,
+      keys,
+      keyNoun,
+    );
     let n: ZNode<E> = {...node, left: newLeft};
-    if (n.left && !morTip(nodeKey, getKey(n.left.entry), keyNoun)) {
+    const leftKey = n.left ? keys.get(n.left.entry) : undefined;
+    if (n.left && leftKey && compareBytes(nodeKey.mor, leftKey.mor) >= 0) {
       const pivot = n.left;
       n = {
         entry: pivot.entry,
@@ -68,9 +74,17 @@ const put = <K, E>(
     }
     return [n, inserted];
   }
-  const [newRight, inserted] = put(node.right, entry, getKey, keyNoun);
+  const [newRight, inserted] = put(
+    node.right,
+    entry,
+    key,
+    getKey,
+    keys,
+    keyNoun,
+  );
   let n: ZNode<E> = {...node, right: newRight};
-  if (n.right && !morTip(nodeKey, getKey(n.right.entry), keyNoun)) {
+  const rightKey = n.right ? keys.get(n.right.entry) : undefined;
+  if (n.right && rightKey && compareBytes(nodeKey.mor, rightKey.mor) >= 0) {
     const pivot = n.right;
     n = {
       entry: pivot.entry,
@@ -86,9 +100,12 @@ export const buildZTree = <K, E>(
   getKey: (e: E) => K,
   keyNoun: (k: K) => NounTree,
 ): ZNode<E> | null => {
+  const keys = new Map<E, OrderKey>();
   let root: ZNode<E> | null = null;
   for (const entry of entries) {
-    [root] = put(root, entry, getKey, keyNoun);
+    const key = orderKey(getKey(entry), keyNoun);
+    keys.set(entry, key);
+    [root] = put(root, entry, key, getKey, keys, keyNoun);
   }
   return root;
 };

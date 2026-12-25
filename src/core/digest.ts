@@ -1,7 +1,6 @@
 import {base58} from '@scure/base';
 import {PRIME} from './belt.js';
 import {mustAt} from './must.js';
-import {UBig} from './ubig.js';
 
 export type DigestBelts = [bigint, bigint, bigint, bigint, bigint];
 
@@ -43,19 +42,17 @@ export const digestFromBase58 = (s: string): DigestBelts => {
   const decoded = base58.decode(s);
   const padded = new Uint8Array(DIGEST_BYTE_LEN);
   padded.set(decoded, DIGEST_BYTE_LEN - decoded.length);
-  let num = UBig.zero();
+  let num = 0n;
   for (const byte of padded) {
-    num = UBig.from((num.value << 8n) | BigInt(byte));
+    num = (num << 8n) | BigInt(byte);
   }
   const belts: bigint[] = new Array(5).fill(0n);
   let remainder = num;
-  const zero = UBig.zero();
   for (let i = 0; i < 5; i++) {
-    const {quotient, remainder: rem} = remainder.divRem(PRIME);
-    belts[i] = rem.value;
-    remainder = quotient;
+    belts[i] = remainder % PRIME;
+    remainder /= PRIME;
   }
-  if (!remainder.eq(zero)) {
+  if (remainder !== 0n) {
     throw new Error('invalid digest: too many belts');
   }
   return digestFromBelts(belts);
