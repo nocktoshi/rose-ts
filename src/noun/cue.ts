@@ -12,28 +12,19 @@ class BitReader {
   }
 
   nextBit(): boolean {
-    if (this.cursor >= this.len()) return false;
-    const byteIdx = Math.floor(this.cursor / 8);
-    const bitIdx = this.cursor % 8;
-    this.cursor++;
-    return ((mustAt(this.bytes, byteIdx) >> bitIdx) & 1) === 1;
-  }
-
-  nextUpToNBits(n: number): boolean[] {
-    const bits: boolean[] = [];
-    for (let i = 0; i < n && this.cursor < this.len(); i++) {
-      bits.push(this.nextBit());
-    }
-    return bits;
+    const i = this.cursor;
+    if (i >= this.len()) return false;
+    this.cursor = i + 1;
+    return ((mustAt(this.bytes, i >> 3) >> (i & 7)) & 1) === 1;
   }
 
   getSize(): number | null {
     const start = this.cursor;
     let bitsize = -1;
     for (let i = start; i < this.len(); i++) {
-      this.cursor = i;
-      if (this.nextBit()) {
+      if (((mustAt(this.bytes, i >> 3) >> (i & 7)) & 1) === 1) {
         bitsize = i - start;
+        this.cursor = i + 1;
         break;
       }
     }
@@ -44,12 +35,26 @@ class BitReader {
 
     if (bitsize === 0) return 0;
 
-    const sizeBits = this.nextUpToNBits(bitsize - 1);
-    let size = 0n;
-    for (let i = 0; i < sizeBits.length; i++) {
-      if (sizeBits[i]) size |= 1n << BigInt(i);
+    let size = 0;
+    for (let i = 0; i < bitsize - 1; i++) {
+      if (this.nextBit()) size |= 1 << i;
     }
-    return Number(size) + (1 << (bitsize - 1));
+    return size + (1 << (bitsize - 1));
+  }
+
+  readBits(n: number): bigint {
+    let value = 0n;
+    let got = 0;
+    while (got < n) {
+      const byteIdx = this.cursor >> 3;
+      const bitIdx = this.cursor & 7;
+      const take = Math.min(8 - bitIdx, n - got);
+      const chunk = (mustAt(this.bytes, byteIdx) >> bitIdx) & ((1 << take) - 1);
+      value |= BigInt(chunk) << BigInt(got);
+      this.cursor += take;
+      got += take;
+    }
+    return value;
   }
 
   rubBackref(): bigint | null {
@@ -57,35 +62,23 @@ class BitReader {
     if (size === null) return null;
     if (size === 0) return 0n;
     if (size > 64) return null;
-    const bits = this.nextUpToNBits(size);
-    let backref = 0n;
-    for (let i = 0; i < bits.length; i++) {
-      if (bits[i]) backref |= 1n << BigInt(i);
-    }
-    return backref;
+    return this.readBits(size);
   }
 
   rubAtom(): UBig | null {
     const size = this.getSize();
     if (size === null) return null;
     if (size === 0) return UBig.zero();
-    if (size < 64) {
-      const bits = this.nextUpToNBits(size);
-      let direct = 0n;
-      for (let i = 0; i < bits.length; i++) {
-        if (bits[i]) direct |= 1n << BigInt(i);
-      }
-      return UBig.from(direct);
-    }
-    const wordsize = (size + 63) >> 6;
-    const bytes = new Uint8Array(wordsize * 8);
-    const bits = this.nextUpToNBits(size);
-    for (let i = 0; i < bits.length; i++) {
-      if (bits[i]) {
-        const byteIdx = Math.floor(i / 8);
-        const bitIdx = i % 8;
-        bytes[byteIdx] = mustAt(bytes, byteIdx) | (1 << bitIdx);
-      }
+    if (size <= 64) return UBig.from(this.readBits(size));
+    const nbytes = (size + 7) >> 3;
+    const bytes = new Uint8Array(nbytes);
+    let remaining = size;
+    let offset = 0;
+    while (remaining > 0) {
+      const take = Math.min(8, remaining);
+      bytes[offset] = Number(this.readBits(take));
+      offset += 1;
+      remaining -= take;
     }
     return UBig.fromLeBytes(bytes);
   }

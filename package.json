@@ -1,6 +1,6 @@
 {
   "name": "@nockchain/rose-ts",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pure TypeScript Wallet Primitives for Nockchain",
   "author": "Nocktoshi <nocktoshi@nockchain.net>",
   "license": "GPL-3.0",

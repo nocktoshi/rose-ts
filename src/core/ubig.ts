@@ -19,11 +19,12 @@ export class UBig {
   }
 
   static fromLeBytes(bytes: Uint8Array): UBig {
-    let v = 0n;
+    if (bytes.length === 0) return UBig.zero();
+    let hex = '';
     for (let i = bytes.length - 1; i >= 0; i--) {
-      v = (v << 8n) | BigInt(mustAt(bytes, i));
+      hex += mustAt(bytes, i).toString(16).padStart(2, '0');
     }
-    return new UBig(v);
+    return UBig.from(hex);
   }
 
   isZero(): boolean {
