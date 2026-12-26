@@ -163,6 +163,7 @@ export {
   rawTxFromProtobuf,
   rawTxToProtobuf,
 } from './proto/index.js';
+export {rawTxV1ToNoun} from './noun/rawTxNoun.js';
 
 export {
   deriveTweak,

@@ -42,7 +42,7 @@ const encodeVec = <T>(
   return acc;
 };
 
-const encodeZTree = <E>(
+export const encodeZTree = <E>(
   node: ZNode<E> | null,
   encodeEntry: (e: E) => NounTree,
 ): NounTree => {
@@ -166,7 +166,7 @@ const beltsFromLe = (bytes: Uint8Array): bigint[] => {
   return belts;
 };
 
-const encodePubkeyNoun = (pk: string): NounTree => {
+export const encodePubkeyNoun = (pk: string): NounTree => {
   const point = cheetahPointFromBase58(pk);
   return encodeTuple([
     encodeBeltSeq(point.x),
@@ -175,7 +175,7 @@ const encodePubkeyNoun = (pk: string): NounTree => {
   ]);
 };
 
-const encodeSignatureNoun = (sig: Signature): NounTree => {
+export const encodeSignatureNoun = (sig: Signature): NounTree => {
   const c = beltsFromLe(U256.fromLeHex(sig.c).toLeBytes());
   const s = beltsFromLe(U256.fromLeHex(sig.s).toLeBytes());
   return encodeTuple([encodeBeltSeq(c), encodeBeltSeq(s)]);
