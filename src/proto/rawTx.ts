@@ -47,13 +47,22 @@ const digestField = (value: unknown, field: string): Digest => {
 };
 
 const nicksField = (value: unknown, field: string): string => {
-  if (typeof value === 'string') return value;
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'bigint'
+  )
+    return String(value);
   if (value && typeof value === 'object' && 'value' in value) {
-    const v = (value as {value?: string}).value;
-    if (typeof v === 'string') return v;
+    const v = (value as {value?: string | number | bigint}).value;
+    if (typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint')
+      return String(v);
   }
   throw new Error(`invalid nicks field: ${field}`);
 };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
 
 const sixBeltFromPb = (
   pb: Record<string, {value?: string} | undefined>,
@@ -106,8 +115,8 @@ const signatureFromPb = (pb: {
   return {c: u256ToLeHex(c), s: u256ToLeHex(s)};
 };
 
-const sourceFromPb = (pb: {hash: string; is_coinbase?: boolean}): Source => ({
-  hash: pb.hash as Digest,
+const sourceFromPb = (pb: {hash?: unknown; is_coinbase?: boolean}): Source => ({
+  hash: digestField(pb.hash, 'Source.hash'),
   is_coinbase: pb.is_coinbase ?? false,
 });
 
@@ -126,8 +135,8 @@ const noteDataFromPb = (
 };
 
 const lockMerkleProofFromPb = (pb: {
-  spend_condition?: {primitives?: {primitive?: Record<string, unknown>}[]};
-  axis?: number;
+  spend_condition?: {primitives?: {primitive?: unknown}[]};
+  axis?: number | string;
   proof?: {root?: unknown; path?: unknown[]};
   lmp_version?: string;
 }): LockMerkleProof => {
@@ -142,7 +151,7 @@ const lockMerkleProofFromPb = (pb: {
     root: digestField(proofPb.root, 'MerkleProof.root'),
     path: (proofPb.path ?? []).map(h => digestField(h, 'MerkleProof.path')),
   };
-  const axis = pb.axis ?? 1;
+  const axis = Number(pb.axis ?? 1);
   const lmpVersion = pb.lmp_version;
   const isFull =
     lmpVersion === 'full' ||
@@ -261,55 +270,115 @@ const seedFromPb = (pb: {
   };
 };
 
-const nameFromPb = (pb: {first: string; last: string}): Name => ({
-  first: pb.first as Digest,
-  last: pb.last as Digest,
+const nameFromPb = (pb: {first: unknown; last: unknown}): Name => ({
+  first: digestField(pb.first, 'Name.first'),
+  last: digestField(pb.last, 'Name.last'),
   _sig: 0,
 });
 
-const spendFromPb = (pb: {spend_kind?: Record<string, unknown>}): SpendV1 => {
-  const kind = required(pb.spend_kind, 'Spend.spend_kind');
-  if ('Witness' in kind) {
-    const w = kind['Witness'] as {
-      witness?: unknown;
-      seeds?: unknown[];
-      fee?: unknown;
-    };
-    const witness = witnessFromPb(
-      required(w.witness, 'WitnessSpend.witness') as Parameters<
-        typeof witnessFromPb
-      >[0],
-    );
-    const seeds = (w.seeds ?? []).map(s =>
-      seedFromPb(s as Parameters<typeof seedFromPb>[0]),
-    );
-    const fee = nicksField(
-      required(w.fee, 'WitnessSpend.fee'),
-      'WitnessSpend.fee',
-    );
-    const spend: Spend1V1 = {witness, seeds, fee: fee as Spend1V1['fee']};
-    const tag = (witness.pqk_map?.length ?? 0) > 0 ? 2 : 1;
-    return {tag, ...spend};
+const witnessSpendFromPb = (w: {
+  witness?: unknown;
+  seeds?: unknown[];
+  fee?: unknown;
+}): SpendV1 => {
+  const witness = witnessFromPb(
+    required(w.witness, 'WitnessSpend.witness') as Parameters<
+      typeof witnessFromPb
+    >[0],
+  );
+  const seeds = (w.seeds ?? []).map(s =>
+    seedFromPb(s as Parameters<typeof seedFromPb>[0]),
+  );
+  const fee = nicksField(
+    required(w.fee, 'WitnessSpend.fee'),
+    'WitnessSpend.fee',
+  );
+  const spend: Spend1V1 = {witness, seeds, fee: fee as Spend1V1['fee']};
+  const tag = (witness.pqk_map?.length ?? 0) > 0 ? 2 : 1;
+  return {tag, ...spend};
+};
+
+const legacySpendFromPb = (l: {
+  signature?: unknown;
+  seeds?: unknown[];
+  fee?: unknown;
+}): SpendV1 => {
+  const signature = legacySignatureFromPb(
+    required(l.signature, 'LegacySpend.signature') as Parameters<
+      typeof legacySignatureFromPb
+    >[0],
+  );
+  const seeds = (l.seeds ?? []).map(s =>
+    seedFromPb(s as Parameters<typeof seedFromPb>[0]),
+  );
+  const fee = nicksField(required(l.fee, 'LegacySpend.fee'), 'LegacySpend.fee');
+  return {tag: 0, signature, seeds, fee: fee as Spend1V1['fee']};
+};
+
+const spendFromPb = (pb: {
+  spend_kind?: unknown;
+  witness?: unknown;
+  legacy?: unknown;
+}): SpendV1 => {
+  const kind = pb.spend_kind;
+  // protobufjs / wasm: { spend_kind: { Witness: ... } }
+  // proto-loader oneofs: { spend_kind: "witness", witness: ... }
+  // ts-proto: { spend_kind: { $case: "witness", witness: ... } }
+  if (isRecord(kind)) {
+    if ('Witness' in kind) {
+      return witnessSpendFromPb(
+        required(kind['Witness'], 'Spend.spend_kind.Witness') as {
+          witness?: unknown;
+          seeds?: unknown[];
+          fee?: unknown;
+        },
+      );
+    }
+    if ('Legacy' in kind) {
+      return legacySpendFromPb(
+        required(kind['Legacy'], 'Spend.spend_kind.Legacy') as {
+          signature?: unknown;
+          seeds?: unknown[];
+          fee?: unknown;
+        },
+      );
+    }
+    if (kind['$case'] === 'witness') {
+      return witnessSpendFromPb(
+        required(kind['witness'], 'Spend.spend_kind.witness') as {
+          witness?: unknown;
+          seeds?: unknown[];
+          fee?: unknown;
+        },
+      );
+    }
+    if (kind['$case'] === 'legacy') {
+      return legacySpendFromPb(
+        required(kind['legacy'], 'Spend.spend_kind.legacy') as {
+          signature?: unknown;
+          seeds?: unknown[];
+          fee?: unknown;
+        },
+      );
+    }
   }
-  if ('Legacy' in kind) {
-    const l = kind['Legacy'] as {
-      signature?: unknown;
-      seeds?: unknown[];
-      fee?: unknown;
-    };
-    const signature = legacySignatureFromPb(
-      required(l.signature, 'LegacySpend.signature') as Parameters<
-        typeof legacySignatureFromPb
-      >[0],
+  if (kind === 'witness' || pb.witness) {
+    return witnessSpendFromPb(
+      required(pb.witness, 'Spend.witness') as {
+        witness?: unknown;
+        seeds?: unknown[];
+        fee?: unknown;
+      },
     );
-    const seeds = (l.seeds ?? []).map(s =>
-      seedFromPb(s as Parameters<typeof seedFromPb>[0]),
+  }
+  if (kind === 'legacy' || pb.legacy) {
+    return legacySpendFromPb(
+      required(pb.legacy, 'Spend.legacy') as {
+        signature?: unknown;
+        seeds?: unknown[];
+        fee?: unknown;
+      },
     );
-    const fee = nicksField(
-      required(l.fee, 'LegacySpend.fee'),
-      'LegacySpend.fee',
-    );
-    return {tag: 0, signature, seeds, fee: fee as Spend1V1['fee']};
   }
   throw new Error('unsupported spend kind');
 };
@@ -322,11 +391,16 @@ export const rawTxFromProtobuf = (tx: PbCom2RawTransaction): RawTxV1 => {
   const id = digestField(tx.id, 'RawTransaction.id');
   const spends: SpendsV1 = (tx.spends ?? []).map(entry => {
     const name = nameFromPb(
-      required(entry.name, 'SpendEntry.name') as {first: string; last: string},
+      required(entry.name, 'SpendEntry.name') as {
+        first: unknown;
+        last: unknown;
+      },
     );
     const spend = spendFromPb(
       required(entry.spend, 'SpendEntry.spend') as {
-        spend_kind?: Record<string, unknown>;
+        spend_kind?: unknown;
+        witness?: unknown;
+        legacy?: unknown;
       },
     );
     return [name, spend] as [Name, SpendV1];

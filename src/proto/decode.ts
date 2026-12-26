@@ -41,34 +41,109 @@ const digestFromPbField = (value: unknown): Digest => {
   throw new Error('invalid digest in lock primitive');
 };
 
-const pkhFromPb = (pb: {m: number; hashes: unknown[]}): Pkh => ({
-  m: pb.m,
+const pkhFromPb = (pb: {m: number | string; hashes: unknown[]}): Pkh => ({
+  m: Number(pb.m),
   hashes: pb.hashes.map(digestFromPbField) as Pkh['hashes'],
 });
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
 export const lockPrimitiveFromProtobuf = (pb: {
-  primitive?: Record<string, unknown>;
+  primitive?: unknown;
+  pkh?: unknown;
+  pqk?: unknown;
+  tim?: unknown;
+  hax?: unknown;
+  burn?: unknown;
 }): LockPrimitive => {
   const prim = required(pb.primitive, 'LockPrimitive.primitive');
-  if ('Pkh' in prim) {
-    const pkh = prim['Pkh'] as {m: number; hashes: string[]};
-    return {tag: 'pkh', ...pkhFromPb(pkh)};
+  // protobufjs / wasm: { primitive: { Pkh: ... } }
+  // proto-loader oneofs: { primitive: "pkh", pkh: ... }
+  // ts-proto: { primitive: { $case: "pkh", pkh: ... } }
+  if (isRecord(prim)) {
+    if ('Pkh' in prim) {
+      return {
+        tag: 'pkh',
+        ...pkhFromPb(prim['Pkh'] as {m: number; hashes: string[]}),
+      };
+    }
+    if ('Pqk' in prim) {
+      return {
+        tag: 'pqk',
+        ...pkhFromPb(prim['Pqk'] as {m: number; hashes: string[]}),
+      };
+    }
+    if ('Tim' in prim) {
+      return {
+        tag: 'tim',
+        ...lockTimFromPb(prim['Tim'] as Parameters<typeof lockTimFromPb>[0]),
+      };
+    }
+    if ('Hax' in prim) {
+      const hax = prim['Hax'] as {hashes: unknown[]};
+      return {tag: 'hax', preimages: hax.hashes.map(digestFromPbField)};
+    }
+    if ('Burn' in prim) {
+      return {tag: 'brn'};
+    }
+    if (prim['$case'] === 'pkh') {
+      return {
+        tag: 'pkh',
+        ...pkhFromPb(prim['pkh'] as {m: number; hashes: string[]}),
+      };
+    }
+    if (prim['$case'] === 'pqk') {
+      return {
+        tag: 'pqk',
+        ...pkhFromPb(prim['pqk'] as {m: number; hashes: string[]}),
+      };
+    }
+    if (prim['$case'] === 'tim') {
+      return {
+        tag: 'tim',
+        ...lockTimFromPb(prim['tim'] as Parameters<typeof lockTimFromPb>[0]),
+      };
+    }
+    if (prim['$case'] === 'hax') {
+      const hax = prim['hax'] as {hashes: unknown[]};
+      return {tag: 'hax', preimages: hax.hashes.map(digestFromPbField)};
+    }
+    if (prim['$case'] === 'burn') {
+      return {tag: 'brn'};
+    }
   }
-  if ('Pqk' in prim) {
-    const pqk = prim['Pqk'] as {m: number; hashes: string[]};
-    return {tag: 'pqk', ...pkhFromPb(pqk)};
-  }
-  if ('Tim' in prim) {
+  if (prim === 'pkh' || pb.pkh) {
     return {
-      tag: 'tim',
-      ...lockTimFromPb(prim['Tim'] as Parameters<typeof lockTimFromPb>[0]),
+      tag: 'pkh',
+      ...pkhFromPb(
+        required(pb.pkh, 'LockPrimitive.pkh') as {m: number; hashes: string[]},
+      ),
     };
   }
-  if ('Hax' in prim) {
-    const hax = prim['Hax'] as {hashes: unknown[]};
+  if (prim === 'pqk' || pb.pqk) {
+    return {
+      tag: 'pqk',
+      ...pkhFromPb(
+        required(pb.pqk, 'LockPrimitive.pqk') as {m: number; hashes: string[]},
+      ),
+    };
+  }
+  if (prim === 'tim' || pb.tim) {
+    return {
+      tag: 'tim',
+      ...lockTimFromPb(
+        required(pb.tim, 'LockPrimitive.tim') as Parameters<
+          typeof lockTimFromPb
+        >[0],
+      ),
+    };
+  }
+  if (prim === 'hax' || pb.hax) {
+    const hax = required(pb.hax, 'LockPrimitive.hax') as {hashes: unknown[]};
     return {tag: 'hax', preimages: hax.hashes.map(digestFromPbField)};
   }
-  if ('Burn' in prim) {
+  if (prim === 'burn' || pb.burn) {
     return {tag: 'brn'};
   }
   throw new Error('unsupported lock primitive');
