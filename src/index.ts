@@ -148,6 +148,7 @@ export {
   htlcLockRootDigest,
 } from './tx/index.js';
 export {RpcClient} from './rpc/client.js';
+export {verifyStarkProof} from './stark/verify.js';
 
 /** @deprecated Use RpcClient — protobuf naming is wire-internal. */
 export {GrpcClient} from './grpc/index.js';
