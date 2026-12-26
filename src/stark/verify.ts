@@ -14,6 +14,7 @@ import {
 } from './constraints.js';
 import {
   F0,
+  F1,
   fadd,
   feltEq,
   fdiv,
@@ -243,6 +244,7 @@ const evalConstraints = (
   challenges: BPoly,
   point: Felt,
   bound: number,
+  powers: readonly Felt[],
 ): Felt => {
   let acc: Felt = F0;
   let idx = 0;
@@ -254,7 +256,13 @@ const evalConstraints = (
       const beta = weights.belts[weightOffset + 2 * idx + 1] ?? 0n;
       const scaled = fmul(
         evaled[j]!,
-        fadd(lift(beta), fmul(lift(alpha), fpow(point, BigInt(bound - deg)))),
+        fadd(
+          lift(beta),
+          fmul(
+            lift(alpha),
+            powers[bound - deg] ?? fpow(point, BigInt(bound - deg)),
+          ),
+        ),
       );
       acc = fadd(acc, scaled);
       idx += 1;
@@ -285,6 +293,8 @@ const evalComposition = (
   extra: boolean,
 ): Felt => {
   const dp = degreeProcessing(heights, constraintMap, extra);
+  const powers: Felt[] = [F1];
+  for (let i = 1; i <= dp.bound; i++) powers.push(fmul(powers[i - 1]!, point));
   const boundaryZ = finv(fsub(point, lift(1n)));
   let acc: Felt = F0;
   let evalOffset = 0;
@@ -315,6 +325,7 @@ const evalComposition = (
           challenges,
           point,
           dp.bound,
+          powers,
         ),
       ),
     );
@@ -331,6 +342,7 @@ const evalComposition = (
           challenges,
           point,
           dp.bound,
+          powers,
         ),
       ),
     );
@@ -347,6 +359,7 @@ const evalComposition = (
           challenges,
           point,
           dp.bound,
+          powers,
         ),
       ),
     );
@@ -363,6 +376,7 @@ const evalComposition = (
           challenges,
           point,
           dp.bound,
+          powers,
         ),
       ),
     );
@@ -384,6 +398,7 @@ const evalComposition = (
             challenges,
             point,
             dp.bound,
+            powers,
           ),
         ),
       );

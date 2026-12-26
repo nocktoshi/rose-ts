@@ -30,7 +30,7 @@ export const montiply = (a: Belt, b: Belt): Belt => montReduction(a * b);
 
 export const montify = (a: Belt): Belt => montReduction(a * R2);
 
-export const badd = (a: Belt, b: Belt): Belt => {
+const baddWide = (a: Belt, b: Belt): Belt => {
   const bb = u64(PRIME - b);
   let r = a - bb;
   const c = r < 0n;
@@ -40,9 +40,18 @@ export const badd = (a: Belt, b: Belt): Belt => {
   return r;
 };
 
+/** Add two Goldilocks belts. Reduced inputs take the short path. */
+export const badd = (a: Belt, b: Belt): Belt => {
+  if (a >= 0n && b >= 0n && a < PRIME && b < PRIME) {
+    const sum = a + b;
+    return sum >= PRIME ? sum - PRIME : sum;
+  }
+  return baddWide(a, b);
+};
+
 export const bneg = (a: Belt): Belt => (a !== 0n ? u64(PRIME - a) : 0n);
 
-export const bsub = (a: Belt, b: Belt): Belt => {
+const bsubWide = (a: Belt, b: Belt): Belt => {
   let r = a - b;
   const c = r < 0n;
   if (c) r += 1n << 64n;
@@ -50,8 +59,35 @@ export const bsub = (a: Belt, b: Belt): Belt => {
   return u64(r - adj);
 };
 
+/** Subtract two Goldilocks belts. Reduced inputs take the short path. */
+export const bsub = (a: Belt, b: Belt): Belt => {
+  if (a >= 0n && b >= 0n && a < PRIME && b < PRIME) {
+    return a >= b ? a - b : a + PRIME - b;
+  }
+  return bsubWide(a, b);
+};
+
 export const reduce = (n: bigint): Belt =>
   reduce159(u64(n), Number((n >> 64n) & 0xffffffffn), u64(n >> 96n));
+
+/**
+ * Reduce a product that fits in 128 bits.
+ * `2^64 ≡ 2^32 - 1 (mod p)`, so one or two folds land in the field.
+ */
+const reduce128 = (n: bigint): Belt => {
+  let r = (n & U64_MASK) - (n >> 64n) + ((n >> 64n) << 32n);
+  while (r < 0n) r += PRIME;
+  while (r >= PRIME) {
+    const hi = r >> 64n;
+    if (hi === 0n) {
+      r -= PRIME;
+      continue;
+    }
+    r = (r & U64_MASK) - hi + (hi << 32n);
+    while (r < 0n) r += PRIME;
+  }
+  return r;
+};
 
 const reduce159 = (low: Belt, mid: number, high: Belt): Belt => {
   let low2 = low - high;
@@ -66,7 +102,12 @@ const reduce159 = (low: Belt, mid: number, high: Belt): Belt => {
   return result;
 };
 
-export const bmul = (a: Belt, b: Belt): Belt => reduce(a * b);
+export const bmul = (a: Belt, b: Belt): Belt => {
+  if (a >= 0n && b >= 0n && a <= U64_MASK && b <= U64_MASK) {
+    return reduce128(a * b);
+  }
+  return reduce(a * b);
+};
 
 const montwopow = (a: Belt, b: number): Belt => {
   let res = a;
