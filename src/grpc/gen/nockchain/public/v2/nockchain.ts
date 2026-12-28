@@ -287,7 +287,41 @@ export interface BlockDetails {
 
 export interface ProofOfWork {
   present: boolean;
+  /**
+   * Historical explorer field. Nodes leave this empty when the page proof is
+   * a noun. Fetch the artifact with GetBlockProof.
+   */
   raw_proof?: Uint8Array | undefined;
+}
+
+export interface GetBlockProofRequest {
+  selector?: { $case: "height"; height: string } | { $case: "block_id"; block_id: Base58Hash } | undefined;
+}
+
+export interface GetBlockProofResponse {
+  result?: { $case: "proof"; proof: BlockProof } | { $case: "error"; error: ErrorStatus } | undefined;
+}
+
+/**
+ * Proof artifact a client needs to check one block itself.
+ *
+ * `block_jam` is the stored `jam([%heard-block page])`, including the page
+ * `pow` field. A verifier cues that jam, recomputes the block id, checks the
+ * puzzle against the page target, and then checks `proof_jam`.
+ *
+ * `proof_jam` is `jam(proof)`, where `proof` is the tail of the page
+ * `(unit proof)` value `[~ proof]`. For a ZK block that noun is the STARK
+ * proof. For an AI-PoW block it is the AI certificate.
+ */
+export interface BlockProof {
+  block_id?: Hash | undefined;
+  height: string;
+  block_jam: Uint8Array;
+  proof_jam: Uint8Array;
+  /** `zk` or `ai`. */
+  puzzle: string;
+  /** ZK proof version, or 4 for AI-PoW. Unset when the page has no version. */
+  proof_version?: number | undefined;
 }
 
 export interface BigNum {
@@ -4393,6 +4427,357 @@ export const ProofOfWork: MessageFns<ProofOfWork> = {
     const message = createBaseProofOfWork();
     message.present = object.present ?? false;
     message.raw_proof = object.raw_proof ?? undefined;
+    return message;
+  },
+};
+
+function createBaseGetBlockProofRequest(): GetBlockProofRequest {
+  return { selector: undefined };
+}
+
+export const GetBlockProofRequest: MessageFns<GetBlockProofRequest> = {
+  encode(message: GetBlockProofRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    switch (message.selector?.$case) {
+      case "height":
+        writer.uint32(8).uint64(message.selector.height);
+        break;
+      case "block_id":
+        Base58Hash.encode(message.selector.block_id, writer.uint32(18).fork()).join();
+        break;
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetBlockProofRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseGetBlockProofRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.selector = { $case: "height", height: reader.uint64().toString() };
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.selector = { $case: "block_id", block_id: Base58Hash.decode(reader, reader.uint32()) };
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): GetBlockProofRequest {
+    return {
+      selector: isSet(object.height)
+        ? { $case: "height", height: globalThis.String(object.height) }
+        : isSet(object.blockId)
+        ? { $case: "block_id", block_id: Base58Hash.fromJSON(object.blockId) }
+        : isSet(object.block_id)
+        ? { $case: "block_id", block_id: Base58Hash.fromJSON(object.block_id) }
+        : undefined,
+    };
+  },
+
+  toJSON(message: GetBlockProofRequest): unknown {
+    const obj: any = {};
+    if (message.selector?.$case === "height") {
+      obj.height = message.selector.height;
+    } else if (message.selector?.$case === "block_id") {
+      obj.blockId = Base58Hash.toJSON(message.selector.block_id);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetBlockProofRequest>, I>>(base?: I): GetBlockProofRequest {
+    return GetBlockProofRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetBlockProofRequest>, I>>(object: I): GetBlockProofRequest {
+    const message = createBaseGetBlockProofRequest();
+    switch (object.selector?.$case) {
+      case "height": {
+        if (object.selector?.height !== undefined && object.selector?.height !== null) {
+          message.selector = { $case: "height", height: object.selector.height };
+        }
+        break;
+      }
+      case "block_id": {
+        if (object.selector?.block_id !== undefined && object.selector?.block_id !== null) {
+          message.selector = { $case: "block_id", block_id: Base58Hash.fromPartial(object.selector.block_id) };
+        }
+        break;
+      }
+    }
+    return message;
+  },
+};
+
+function createBaseGetBlockProofResponse(): GetBlockProofResponse {
+  return { result: undefined };
+}
+
+export const GetBlockProofResponse: MessageFns<GetBlockProofResponse> = {
+  encode(message: GetBlockProofResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    switch (message.result?.$case) {
+      case "proof":
+        BlockProof.encode(message.result.proof, writer.uint32(10).fork()).join();
+        break;
+      case "error":
+        ErrorStatus.encode(message.result.error, writer.uint32(18).fork()).join();
+        break;
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetBlockProofResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseGetBlockProofResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.result = { $case: "proof", proof: BlockProof.decode(reader, reader.uint32()) };
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.result = { $case: "error", error: ErrorStatus.decode(reader, reader.uint32()) };
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): GetBlockProofResponse {
+    return {
+      result: isSet(object.proof)
+        ? { $case: "proof", proof: BlockProof.fromJSON(object.proof) }
+        : isSet(object.error)
+        ? { $case: "error", error: ErrorStatus.fromJSON(object.error) }
+        : undefined,
+    };
+  },
+
+  toJSON(message: GetBlockProofResponse): unknown {
+    const obj: any = {};
+    if (message.result?.$case === "proof") {
+      obj.proof = BlockProof.toJSON(message.result.proof);
+    } else if (message.result?.$case === "error") {
+      obj.error = ErrorStatus.toJSON(message.result.error);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetBlockProofResponse>, I>>(base?: I): GetBlockProofResponse {
+    return GetBlockProofResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetBlockProofResponse>, I>>(object: I): GetBlockProofResponse {
+    const message = createBaseGetBlockProofResponse();
+    switch (object.result?.$case) {
+      case "proof": {
+        if (object.result?.proof !== undefined && object.result?.proof !== null) {
+          message.result = { $case: "proof", proof: BlockProof.fromPartial(object.result.proof) };
+        }
+        break;
+      }
+      case "error": {
+        if (object.result?.error !== undefined && object.result?.error !== null) {
+          message.result = { $case: "error", error: ErrorStatus.fromPartial(object.result.error) };
+        }
+        break;
+      }
+    }
+    return message;
+  },
+};
+
+function createBaseBlockProof(): BlockProof {
+  return {
+    block_id: undefined,
+    height: "0",
+    block_jam: new Uint8Array(0),
+    proof_jam: new Uint8Array(0),
+    puzzle: "",
+    proof_version: undefined,
+  };
+}
+
+export const BlockProof: MessageFns<BlockProof> = {
+  encode(message: BlockProof, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.block_id !== undefined) {
+      Hash.encode(message.block_id, writer.uint32(10).fork()).join();
+    }
+    if (message.height !== "0") {
+      writer.uint32(16).uint64(message.height);
+    }
+    if (message.block_jam.length !== 0) {
+      writer.uint32(26).bytes(message.block_jam);
+    }
+    if (message.proof_jam.length !== 0) {
+      writer.uint32(34).bytes(message.proof_jam);
+    }
+    if (message.puzzle !== "") {
+      writer.uint32(42).string(message.puzzle);
+    }
+    if (message.proof_version !== undefined) {
+      writer.uint32(48).uint32(message.proof_version);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): BlockProof {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseBlockProof();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.block_id = Hash.decode(reader, reader.uint32());
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.height = reader.uint64().toString();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.block_jam = reader.bytes();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.proof_jam = reader.bytes();
+          continue;
+        }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.puzzle = reader.string();
+          continue;
+        }
+        case 6: {
+          if (tag !== 48) {
+            break;
+          }
+
+          message.proof_version = reader.uint32();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): BlockProof {
+    return {
+      block_id: isSet(object.blockId)
+        ? Hash.fromJSON(object.blockId)
+        : isSet(object.block_id)
+        ? Hash.fromJSON(object.block_id)
+        : undefined,
+      height: isSet(object.height) ? globalThis.String(object.height) : "0",
+      block_jam: isSet(object.blockJam)
+        ? bytesFromBase64(object.blockJam)
+        : isSet(object.block_jam)
+        ? bytesFromBase64(object.block_jam)
+        : new Uint8Array(0),
+      proof_jam: isSet(object.proofJam)
+        ? bytesFromBase64(object.proofJam)
+        : isSet(object.proof_jam)
+        ? bytesFromBase64(object.proof_jam)
+        : new Uint8Array(0),
+      puzzle: isSet(object.puzzle) ? globalThis.String(object.puzzle) : "",
+      proof_version: isSet(object.proofVersion)
+        ? globalThis.Number(object.proofVersion)
+        : isSet(object.proof_version)
+        ? globalThis.Number(object.proof_version)
+        : undefined,
+    };
+  },
+
+  toJSON(message: BlockProof): unknown {
+    const obj: any = {};
+    if (message.block_id !== undefined) {
+      obj.blockId = Hash.toJSON(message.block_id);
+    }
+    if (message.height !== "0") {
+      obj.height = message.height;
+    }
+    if (message.block_jam.length !== 0) {
+      obj.blockJam = base64FromBytes(message.block_jam);
+    }
+    if (message.proof_jam.length !== 0) {
+      obj.proofJam = base64FromBytes(message.proof_jam);
+    }
+    if (message.puzzle !== "") {
+      obj.puzzle = message.puzzle;
+    }
+    if (message.proof_version !== undefined) {
+      obj.proofVersion = Math.round(message.proof_version);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<BlockProof>, I>>(base?: I): BlockProof {
+    return BlockProof.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<BlockProof>, I>>(object: I): BlockProof {
+    const message = createBaseBlockProof();
+    message.block_id = (object.block_id !== undefined && object.block_id !== null)
+      ? Hash.fromPartial(object.block_id)
+      : undefined;
+    message.height = object.height ?? "0";
+    message.block_jam = object.block_jam ?? new Uint8Array(0);
+    message.proof_jam = object.proof_jam ?? new Uint8Array(0);
+    message.puzzle = object.puzzle ?? "";
+    message.proof_version = object.proof_version ?? undefined;
     return message;
   },
 };

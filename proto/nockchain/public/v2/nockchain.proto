@@ -67,6 +67,10 @@ service NockchainBlockService {
     returns (GetTransactionBlockResponse);
   rpc GetTransactionDetails(GetTransactionDetailsRequest)
     returns (GetTransactionDetailsResponse);
+  // Return the proof-of-work artifact for one stored block so a client can
+  // verify the block without trusting the node's own check.
+  rpc GetBlockProof(GetBlockProofRequest)
+    returns (GetBlockProofResponse);
 }
 
 // Metrics service for explorer/cache status
@@ -312,7 +316,43 @@ message BlockDetails {
 
 message ProofOfWork {
   bool present = 1;
+  // Historical explorer field. Nodes leave this empty when the page proof is
+  // a noun. Fetch the artifact with GetBlockProof.
   optional bytes raw_proof = 2;
+}
+
+message GetBlockProofRequest {
+  oneof selector {
+    uint64 height = 1;
+    common.v1.Base58Hash block_id = 2;
+  }
+}
+
+message GetBlockProofResponse {
+  oneof result {
+    BlockProof proof = 1;
+    common.v1.ErrorStatus error = 2;
+  }
+}
+
+// Proof artifact a client needs to check one block itself.
+//
+// `block_jam` is the stored `jam([%heard-block page])`, including the page
+// `pow` field. A verifier cues that jam, recomputes the block id, checks the
+// puzzle against the page target, and then checks `proof_jam`.
+//
+// `proof_jam` is `jam(proof)`, where `proof` is the tail of the page
+// `(unit proof)` value `[~ proof]`. For a ZK block that noun is the STARK
+// proof. For an AI-PoW block it is the AI certificate.
+message BlockProof {
+  common.v1.Hash block_id = 1;
+  uint64 height = 2;
+  bytes block_jam = 3;
+  bytes proof_jam = 4;
+  // `zk` or `ai`.
+  string puzzle = 5;
+  // ZK proof version, or 4 for AI-PoW. Unset when the page has no version.
+  optional uint32 proof_version = 6;
 }
 
 message BigNum {
