@@ -43,7 +43,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@nockbox/iris-wasm": "^0.2.2",
-    "@types/node": "25.9.3",
+    "@types/node": "26.6.12",
     "eslint": "^10.5.0",
     "eslint-plugin-prefer-arrow-functions": "^3.9.1",
     "gts": "^7.0.0",
